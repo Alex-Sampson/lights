@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://openapi.api.govee.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lights">
+<meta name="theme-color" content="#162327">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Home Lights</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="solo">
+<header>
+  <h1>Home Lights</h1>
+  <span id="practice" class="hint" hidden>Using practice lights</span>
+  <button id="connection" class="quiet"></button>
+  <button id="open-phone" class="quiet" hidden>Phone</button>
+  <button id="open-settings" class="quiet">Settings</button>
+</header>
+<main>
+  <p id="problem" class="notice bad" role="alert" hidden></p>
+  <section id="install" class="notice" hidden></section>
+  <section id="placing" class="notice" hidden></section>
+  <section aria-label="Lights"><div id="room"></div><div id="labels"><p class="empty">Reading your lights…</p></div></section>
+  <section id="controls" aria-label="Light controls"></section>
+  <section aria-labelledby="looks-title">
+    <div class="heading"><h2 id="looks-title">Looks</h2>
+      <form id="save-look"><input name="name" aria-label="Name for this look" placeholder="Name the lights as they are now" maxlength="60" required><button>Save look</button></form>
+    </div>
+    <div id="looks"></div>
+  </section>
+  <section id="auto" aria-labelledby="auto-title">
+    <div class="heading"><h2 id="auto-title">Automations</h2><button id="new-automation" class="primary">New automation</button></div>
+    <div id="day"></div>
+    <div id="automations"></div>
+  </section>
+  <details id="activity"><summary>Recent activity</summary><ol id="log"></ol></details>
+</main>
+<dialog id="editor" aria-labelledby="editor-title"></dialog>
+<dialog id="connect" aria-labelledby="connect-title"></dialog>
+<dialog id="phone" aria-labelledby="phone-title"></dialog>
+<dialog id="settings" aria-labelledby="settings-title"></dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
