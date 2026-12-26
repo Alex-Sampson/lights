@@ -8,7 +8,9 @@
 .solo header, .solo main { max-width: none; padding-left: var(--l); padding-right: var(--r); }
 .solo header { position: sticky; top: 0; z-index: 2; height: var(--top); padding-block: env(safe-area-inset-top) 0; flex-wrap: nowrap; background: var(--ground); }
 .solo main { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
-.solo button, .solo .hue, .solo input:not([type=range], [type=color]), .solo select { min-height: 42px; }
+.solo button, .solo .hue, .solo input:not([type=range], [type=color], [type=checkbox]), .solo select { min-height: 42px; }
+.solo .checks label { min-height: 42px; display: inline-flex; align-items: center; }
+.solo #automations > .empty + button { margin-top: 12px; }
 .solo .views button { min-height: 34px; }
 .solo .views { position: absolute; margin: 0; top: 10px; right: 10px; }
 .solo input[type=range] { height: 40px; }
@@ -21,6 +23,7 @@
 @media (max-width: 599px) {
   .solo #controls { padding: 12px 14px 16px; }
   .solo #controls .row { gap: 8px 12px; }
+  .solo #editor .segments button { padding-inline: 9px; }
   .solo #controls .row + .row { margin-top: 8px; }
   .solo #controls .quiet { padding-inline: 4px; }
   .solo .slider { grid-template-columns: 92px 1fr 54px; gap: 10px; flex-basis: 100%; }

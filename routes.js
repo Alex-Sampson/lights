@@ -56,7 +56,7 @@ export const routes = (home, store) => ({
 });
 
 export function match(table, method, path) {
-  const direct = table[`${method} ${path}`];
+  const direct = Object.hasOwn(table, `${method} ${path}`) && table[`${method} ${path}`];
   if (direct) return [direct];
   const m = /^(\/\w+)\/([\w-]+)(\/\w+)?$/.exec(path);
   return m ? [table[`${method} ${m[1]}/:id${m[3] ?? ''}`], m[2]] : [];

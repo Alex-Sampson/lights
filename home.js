@@ -235,6 +235,10 @@ export class Home {
     }
   }
 
+  missed(automation) {
+    this.store.note(`${automation.name} was missed because this Mac was asleep.`, false);
+  }
+
   // Runs whatever came due since the last tick.
   async tick() {
     const from = Math.max(this.lastTick, this.now() - 2 * 86400000), now = this.now();
@@ -249,7 +253,7 @@ export class Home {
         if (at !== null && at > from && at <= now) latest = at;
       }
       if (latest === null) continue;
-      if (now - latest > GRACE) this.store.note(`${a.name} was missed because this Mac was asleep.`, false);
+      if (now - latest > GRACE) this.missed(a);
       else due.push({ a, at: latest });
     }
     // In time order, so the later of two automations wins.

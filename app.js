@@ -4,7 +4,7 @@ import { api, myRoom } from './backend.js';
 import { how, installed } from './install.js';
 
 const $ = id => document.getElementById(id);
-const solo = document.body.classList.contains('solo'); // The phone app: no Mac, no automations
+const solo = document.body.classList.contains('solo'); // The phone app: no Mac. The online scheduler runs its automations.
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 let data = null;
 let selected = null;   // Set of light ids; null until the first load
@@ -99,12 +99,14 @@ function lightNames(ids) {
   return [...(whole ? ['Ceiling'] : []), ...ids.filter(id => !whole || !all.includes(id))
     .map(id => (data.lights.find(l => l.id === id)?.name ?? data.names[id] ?? 'Unknown light') + (data.lights.some(l => l.id === id) ? '' : ' (not connected)'))].join(', ');
 }
+// A look made on another phone comes with the automation that uses it.
+const lookFor = a => data.looks.find(l => l.id === a.lookId) ?? a.look;
 function actionText(a) {
-  if (a.kind === 'look') return `Look: ${data.looks.find(l => l.id === a.lookId)?.name ?? 'deleted'}`;
+  if (a.kind === 'look') return `Look: ${lookFor(a)?.name ?? 'deleted'}`;
   return `${lightNames(a.deviceIds)}: ${describe(a.setting).toLowerCase()}${a.fadeMinutes ? `, over ${a.fadeMinutes} min` : ''}`;
 }
 const actionColor = a => a.kind === 'set' ? colorOf(a.setting)
-  : colorOf(Object.values(data.looks.find(l => l.id === a.lookId)?.lights ?? {}).find(s => s.power));
+  : colorOf(Object.values(lookFor(a)?.lights ?? {}).find(s => s.power));
 
 // ---- Rendering: each section redraws only when its own data changed ----
 const drawn = {};
@@ -135,9 +137,11 @@ function show(view) {
   updateRoom(view.lights.map(l => ({ id: l.id, place: l.place, on: isOn(l), color: colorOf(l.state), level: (l.state?.brightness ?? 100) / 100 })), selected);
   section('labels', [view.lights, [...selected], view.error, view.colors], drawLabels);
   drawControls();
-  section('looks', view.looks, drawLooks);
-  section('day', [view.automations, view.sun, view.today, view.looks], drawDay);
-  section('automations', [view.automations, view.looks, view.names, view.colors], drawAutomations);
+  section('looks', [view.looks, view.scheduler?.connected], drawLooks);
+  const { scheduler } = view, ready = !solo || scheduler.ready; // The Mac runs its own
+  $('new-automation').hidden = $('day').hidden = $('activity').hidden = !ready;
+  if (ready) section('day', [view.automations, view.sun, view.today, view.looks, view.settings], drawDay);
+  section('automations', [view.automations, view.looks, view.names, view.colors, scheduler], ready ? drawAutomations : drawScheduler);
   section('log', view.log, () => view.log.length ? view.log.map(l => h('li', {},
     h('time', {}, homeTime(l.at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })),
     h('span', { class: l.ok ? '' : 'bad' }, l.text))) : h('li', {}, 'Nothing has run yet.'));
@@ -196,7 +200,7 @@ function drawPlacing() {
     act('PUT', '/places', { places }, 'Places saved.').then(ok => { if (ok) { placingAll = false; show(data); } });
   } },
   h('h2', {}, 'Where are these lights?'),
-  h('p', {}, `${solo ? 'Looks follow' : 'Looks and automations follow'} the place, so ones you made with practice lights will use these. Blink flashes a light so you can tell which it is.`),
+  h('p', {}, `${solo && !data.scheduler.connected ? 'Looks follow' : 'Looks and automations follow'} the place, so ones you made with practice lights will use these. Blink flashes a light so you can tell which it is.`),
   lights.map(l => {
     const select = h('select', { name: l.id, 'aria-label': `Place for ${l.goveeName}` },
       Object.entries(data.places).map(([v, text]) => h('option', { value: v }, text)), h('option', { value: 'other' }, 'Somewhere else'));
@@ -308,7 +312,7 @@ function drawControls() {
 }
 
 function drawLooks() {
-  if (!data.looks.length) return h('p', { class: 'empty' }, 'Set your lights how you like them, ' + `then save that as a look you can bring back${solo ? '' : ' or schedule'}.`);
+  if (!data.looks.length) return h('p', { class: 'empty' }, 'Set your lights how you like them, ' + `then save that as a look you can bring back${solo && !data.scheduler.connected ? '' : ' or schedule'}.`);
   return data.looks.map(l => h('div', { class: 'look' },
     h('button', { 'data-key': l.id, onclick: () => act('POST', `/looks/${l.id}/apply`, {}, `${l.name} is on.`) },
       h('span', { class: 'dots', 'aria-hidden': 'true' }, Object.values(l.lights).map(s => h('i', { style: { '--c': colorOf(s) } }))), l.name),
@@ -328,6 +332,34 @@ function minutesOf(ms) {
   const [hh, mm] = new Intl.DateTimeFormat('en-GB', { timeZone: data.settings.tz, hour: '2-digit', minute: '2-digit' }).format(ms).split(':');
   return +hh * 60 + +mm;
 }
+const zoneName = () => data.settings.tz.split('/').pop().replaceAll('_', ' ');
+const awayFromHome = () => homeTime(Date.now()) !== new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+function drawScheduler() {
+  const { connected, error } = data.scheduler;
+  if (!connected) return [h('p', { class: 'empty' }, 'Turn lights on, off or down at set times, even while your phone is asleep. This needs your online scheduler.'),
+    h('button', { class: 'primary', 'data-key': 'scheduler', onclick: openScheduler }, 'Connect scheduler')];
+  return h('p', { class: error ? 'error' : 'empty' }, error ?? 'Reading your automations…');
+}
+function openScheduler() {
+  const error = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'primary' }, 'Connect');
+  const input = h('input', { type: 'password', autocomplete: 'off', required: true });
+  openDialog('connect', 'Connect your scheduler', h('form', { onsubmit: async e => {
+    e.preventDefault();
+    go.disabled = true; error.textContent = '';
+    try {
+      latest++;
+      show(await api('POST', '/scheduler', { link: input.value }));
+      $('connect').close();
+      toast('Scheduler connected.');
+    } catch (err) { error.textContent = err.message; }
+    go.disabled = false;
+  } },
+  h('p', {}, 'Paste the scheduler link that your Mac made. The link is private: anyone who has it can change your automations.'),
+  h('label', { class: 'field' }, h('span', {}, 'Scheduler link'), input, h('span', { class: 'hint' }, 'Saved only on this phone.')),
+  error, h('div', { class: 'foot' }, closeButton('connect'), go)));
+}
+
 function drawDay() {
   const pct = m => `${m / 14.4}%`;
   const { sunrise, sunset } = data.sun;
@@ -342,12 +374,14 @@ function drawDay() {
       h('div', { class: 'now', style: { left: pct(data.today.minutes) } })),
     h('div', { class: 'hours' }, ['12 AM', '6 AM', 'Noon', '6 PM', '12 AM'].map((t, i) => h('span', { style: { left: `${i * 25}%`, translate: `${i * -25}% 0` } }, t))),
     sunrise && h('p', { class: 'hint' }, `Today at home: sunrise ${homeTime(sunrise)}, sunset ${homeTime(sunset)}.`),
+    awayFromHome() && h('p', { class: 'hint' }, `Automations use the time at home, which is ${homeTime(Date.now())} now (${zoneName()}). You can change this in Settings.`),
   ];
 }
 
 function drawAutomations() {
-  if (!data.automations.length) return h('p', { class: 'empty' }, 'No automations yet. Try a slow fade-in before your alarm, or lamps on at sunset.');
-  return data.automations.map(a => h('div', { class: 'auto' + (a.enabled ? '' : ' paused') },
+  const trouble = data.scheduler?.error && h('p', { class: 'error' }, `${data.scheduler.error} Your automations still run.`);
+  if (!data.automations.length) return [trouble, h('p', { class: 'empty' }, 'No automations yet. Try a slow fade-in before your alarm, or lamps on at sunset.')];
+  return [trouble, ...data.automations.map(a => h('div', { class: 'auto' + (a.enabled ? '' : ' paused') },
     h('div', { class: 'when' }, whenText(a.trigger), h('small', {}, daysText(a.trigger.days))),
     h('div', { class: 'what' }, h('b', {}, a.name), h('small', {}, actionText(a.action)),
       h('small', {}, a.next ? `Next: ${homeTime(a.next, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Paused')),
@@ -357,7 +391,7 @@ function drawAutomations() {
       h('input', {
         type: 'checkbox', class: 'switch', role: 'switch', 'data-key': 'on' + a.id, checked: a.enabled, 'aria-label': `${a.name} enabled`,
         onchange: e => act('PUT', `/automations/${a.id}`, { ...a, enabled: e.target.checked }),
-      }))));
+      }))))];
 }
 
 // ---- Dialogs ----
@@ -412,18 +446,18 @@ function editAutomation(existing) {
   };
   const drawWhat = () => {
     const a = draft.action;
-    const kind = data.looks.length > 0 && h('div', { class: 'row' }, segments('Action', [['set', 'Set lights'], ['look', 'Use a look']], a.kind, k => {
-      draft.action = k === 'look' ? { kind: 'look', lookId: data.looks[0].id }
+    const kind = (data.looks.length > 0 || a.kind === 'look') && h('div', { class: 'row' }, segments('Action', [['set', 'Set lights'], ['look', 'Use a look']], a.kind, k => {
+      draft.action = k === 'look' ? { kind: 'look', lookId: (data.looks[0] ?? existing.action.look)?.id }
         : { kind: 'set', deviceIds: first.map(l => l.id), setting: { power: true, brightness: 70, mode: 'white', kelvin: 2700 } };
       drawWhat();
     }));
     if (a.kind === 'look') {
-      const select = h('select', { 'aria-label': 'Look', onchange: e => { a.lookId = e.target.value; } }, data.looks.map(l => h('option', { value: l.id }, l.name)));
+      const select = h('select', { 'aria-label': 'Look', onchange: e => { a.lookId = e.target.value; } }, [...data.looks, ...(a.look && !data.looks.some(l => l.id === a.lookId) ? [a.look] : [])].map(l => h('option', { value: l.id }, l.name)));
       select.value = a.lookId;
       return keepFocus(what, kind, h('div', { class: 'row' }, select));
     }
-    const s = a.setting, lights = data.lights.filter(l => a.deviceIds.includes(l.id)), modes = modesFor(lights);
-    if (s.power && modes.length && !modes.some(([m]) => m === s.mode)) s.mode = modes[0][0];
+    const s = a.setting, lights = data.lights.filter(l => a.deviceIds.includes(l.id)), modes = [...modesFor(lights), [undefined, 'Keep color']];
+    if (s.power && !modes.some(([m]) => m === s.mode)) s.mode = modes[0][0];
     if (s.mode === 'white') s.kelvin ??= 2700;
     if (s.mode === 'color') s.color ??= '#ff9d2e';
     const pick = v => { Object.assign(s, v); drawWhat(); };
@@ -437,9 +471,9 @@ function editAutomation(existing) {
       })),
       s.power && lights.length > 0 && [
         h('div', { class: 'row' }, slider('Brightness', { min: 1, max: 100, value: s.brightness ?? 100 }, b => `${b}%`, v => { s.brightness = v; })),
-        modes.length > 0 && h('div', { class: 'row' }, segments('Light type', modes, s.mode, mode => pick({ mode })), sample, modeControl(s.mode, s, lights, pick)),
+        h('div', { class: 'row' }, segments('Light type', modes, s.mode, mode => pick({ mode })), sample, s.mode && modeControl(s.mode, s, lights, pick)),
       ],
-      h('div', { class: 'row' }, h('label', {}, s.power ? 'Fade in over ' : 'Fade out over ', h('select', { 'data-key': 'fade', onchange: e => { a.fadeMinutes = +e.target.value; } },
+      h('div', { class: 'row' }, h('label', {}, s.power ? 'Fade over ' : 'Fade out over ', h('select', { 'data-key': 'fade', onchange: e => { a.fadeMinutes = +e.target.value; } },
         [...new Set([0, 1, 5, 10, 15, 20, 30, 45, 60, a.fadeMinutes ?? 0])].sort((x, y) => x - y).map(m =>
           h('option', { value: m, selected: m === (a.fadeMinutes ?? 0) }, m ? `${m} min` : 'No fade'))))));
   };
@@ -549,16 +583,24 @@ function chooseRoom() {
 
 function openSettings() {
   if (solo) return openDialog('settings', 'Settings',
-    data.connected && h('p', { class: 'hint' }, 'Your Govee key is saved only on this phone.'),
+    data.connected && h('p', { class: 'hint' }, data.scheduler.connected ? 'This phone and your scheduler each keep a copy of your Govee key.' : 'Your Govee key is saved only on this phone.'),
     h('div', { class: 'stack' },
       h('button', { type: 'button', onclick: async () => { if (await act('POST', '/refresh', {}, 'Lights updated.')) $('settings').close(); } }, 'Find lights again'),
       data.connected && h('button', { type: 'button', onclick: () => { placingAll = true; $('settings').close(); show(data); scrollTo(0, 0); } }, 'Change places'),
       chooseRoom(),
+      data.scheduler.ready && h('button', { type: 'button', onclick: () => openHome('Home time and place') }, 'Home time and place'),
+      data.scheduler.connected && h('button', { type: 'button', onclick: e => confirmClick(e.currentTarget, 'Confirm disconnect', async () => {
+        if (await act('POST', '/scheduler/forget', {}, 'Disconnected. Your automations still run.')) $('settings').close();
+      }) }, 'Disconnect scheduler'),
       data.connected && h('button', { type: 'button', class: 'danger', onclick: e => confirmClick(e.currentTarget, 'Confirm remove key', async () => {
         selected = null;
         if (await act('POST', '/forget-key', {}, 'Key removed from this phone.')) $('settings').close();
       }) }, 'Remove Govee key')),
     h('div', { class: 'foot' }, h('button', { type: 'button', class: 'primary', onclick: () => $('settings').close() }, 'Done')));
+  openHome('Settings', [h('button', { type: 'button', style: { 'margin-right': 'auto' }, onclick: async () => { if (await act('POST', '/refresh', {}, 'Lights updated.')) $('settings').close(); } }, 'Find lights again'),
+    data.connected && h('button', { type: 'button', onclick: () => { placingAll = true; $('settings').close(); show(data); scrollTo(0, 0); } }, 'Change places')]);
+}
+function openHome(title, buttons = []) {
   const s = data.settings, error = h('p', { class: 'error', role: 'alert' });
   const num = (name, value) => h('input', { name, type: 'number', step: 'any', required: true, value });
   const form = h('form', { onsubmit: async e => {
@@ -576,10 +618,8 @@ function openSettings() {
   h('label', { class: 'field' }, h('span', {}, 'Longitude'), num('lon', s.lon)),
   h('label', { class: 'field' }, h('span', {}, 'Time zone'), h('select', { name: 'tz' }, Intl.supportedValuesOf('timeZone').map(z => h('option', { value: z, selected: z === s.tz }, z)))),
   error,
-  h('div', { class: 'foot' }, h('button', { type: 'button', style: { 'margin-right': 'auto' }, onclick: async () => { if (await act('POST', '/refresh', {}, 'Lights updated.')) $('settings').close(); } }, 'Find lights again'),
-    data.connected && h('button', { type: 'button', onclick: () => { placingAll = true; $('settings').close(); show(data); scrollTo(0, 0); } }, 'Change places'),
-    closeButton('settings'), h('button', { class: 'primary' }, 'Save settings')));
-  openDialog('settings', 'Settings', form);
+  h('div', { class: 'foot' }, buttons, closeButton('settings'), h('button', { class: 'primary' }, 'Save settings')));
+  openDialog('settings', title, form);
 }
 
 $('connection').onclick = openConnect;
@@ -593,5 +633,6 @@ $('save-look').onsubmit = async e => {
 };
 
 load();
+addEventListener('schedule', load); // The phone app has heard from the scheduler
 setInterval(() => { if (!document.hidden) load(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
