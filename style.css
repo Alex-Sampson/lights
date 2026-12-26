@@ -37,7 +37,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--lamp); }
 
 /* The room */
 #room { position: relative; overflow: hidden; border-radius: 14px 14px 0 0; background: #1a292e; }
-#room canvas { display: block; width: 100%; height: clamp(300px, 54vw, 520px); touch-action: pan-y; cursor: grab; }
+#room canvas { display: block; width: 100%; height: clamp(300px, 54vw, 520px); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab; }
 #room canvas:focus-visible { outline-offset: -4px; border-radius: 14px; }
 .rings { position: absolute; inset: 0; pointer-events: none; }
 .rings i { position: absolute; border: 2px solid var(--text); border-radius: 999px; box-shadow: 0 0 0 1px rgb(0 0 0 / .45); }

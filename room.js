@@ -1,6 +1,7 @@
 // Draws the room with WebGL. Every lamp lights the walls and furniture in its
 // real color, with shadows from the larger furniture.
 import { LAMPS, ORDER, ROOM, build, paintTexture } from './model.js';
+import { Camera, VIEWS } from './camera.js';
 import { linear } from './shapes.js';
 
 const { groups, blockers } = build();
@@ -69,28 +70,13 @@ function program(gl, vs, fs) {
   return { p, u: name => (name in at ? at[name] : at[name] = gl.getUniformLocation(p, name)) };
 }
 
-const VIEWS = { '3d': { yaw: -.66, pitch: .62 }, above: { yaw: 0, pitch: Math.PI / 2 } };
-const TARGET = [ROOM.w / 2, .95, ROOM.d / 2], LENS = 1 / Math.tan(.24);
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-
-function axes(yaw, pitch) {
-  const s = Math.sin(yaw), c = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
-  return { fwd: [-s * cp, -sp, -c * cp], right: [c, 0, -s], up: [-s * sp, cp, -c * sp] };
-}
-const CORNERS = [0, ROOM.w].flatMap(x => [0, ROOM.h].flatMap(y => [0, ROOM.d].map(z => [x - TARGET[0], y - TARGET[1], z - TARGET[2]])));
-// Distance at which the whole room fits.
-function fit(yaw, pitch, aspect) {
-  const a = axes(yaw, pitch);
-  return Math.max(...CORNERS.map(p => Math.max(Math.abs(dot(p, a.right)) * LENS / aspect, Math.abs(dot(p, a.up)) * LENS) / .95 - dot(p, a.fwd)));
-}
 
 export function createRoom(box, onpick) {
   const canvas = document.createElement('canvas');
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', '3D view of your room. Drag or use the arrow keys to turn it. Choose lights with the buttons below.');
+  canvas.setAttribute('aria-label', '3D view of your room. Drag or use the arrow keys to turn it. Pinch, or press plus or minus, to zoom. Choose lights with the buttons below.');
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true });
   if (!gl) {
     box.textContent = 'This browser cannot show the 3D room. The controls below still work.';
@@ -121,25 +107,33 @@ export function createRoom(box, onpick) {
   gl.enable(gl.CULL_FACE);
   gl.frontFace(gl.CW); // Faces are listed clockwise from outside
 
-  const cam = { ...VIEWS['3d'] };
+  const cam = new Camera(ROOM);
   let goal = null, lens = null, queued = false, before = 0;
+  let spin = null;            // Turning on after a flick: radians a second
+  let quality = 1, slow = 0, settle; // Fewer pixels while moving, if this phone needs that
   const lamps = ORDER.map(place => ({ place, ...LAMPS[place], now: [0, 0, 0], want: [0, 0, 0], id: null, selected: false }));
 
-  function project(p) {
-    const q = p.map((v, i) => v - lens.eye[i]), z = dot(q, lens.fwd);
-    return [(dot(q, lens.right) * lens.zoom[0] / z + 1) / 2 * canvas.clientWidth, (1 - dot(q, lens.up) * lens.zoom[1] / z) / 2 * canvas.clientHeight];
-  }
+  const project = p => cam.project(p, lens);
   const middle = l => l.a.map((v, i) => (v + l.b[i]) / 2);
 
   function draw(time) {
     queued = false;
-    const dt = Math.min(.05, (time - before) / 1000 || .016);
+    const gap = time - before, dt = Math.min(.05, gap / 1000 || .016);
     before = time;
     let moving = false;
+    if (gap < 100 && quality > .55) {
+      slow = Math.max(0, slow + (gap > 22 ? 1 : -1));
+      if (slow > 6) { quality *= .8; slow = 0; }
+    }
+    clearTimeout(settle);
+    if (quality < 1) settle = setTimeout(() => { quality = 1; slow = 0; before = 0; redraw(); }, 200);
     if (goal) {
       const k = reduced.matches ? 1 : 1 - Math.exp(-dt * 7);
-      cam.yaw += (goal.yaw - cam.yaw) * k; cam.pitch += (goal.pitch - cam.pitch) * k;
-      if (Math.abs(goal.yaw - cam.yaw) + Math.abs(goal.pitch - cam.pitch) < .002) { Object.assign(cam, goal); goal = null; } else moving = true;
+      if (cam.toward(goal, k)) goal = null; else moving = true;
+    } else if (spin) {
+      cam.turn(spin[0] * dt, spin[1] * dt);
+      spin = spin.map(v => v * Math.exp(-dt * 4.5));
+      if (Math.hypot(...spin) < .03) spin = null; else moving = true;
     }
     for (const l of lamps) l.now = l.now.map((v, i) => {
       const next = reduced.matches ? l.want[i] : v + (l.want[i] - v) * (1 - Math.exp(-dt * 8));
@@ -148,12 +142,12 @@ export function createRoom(box, onpick) {
       return next;
     });
 
-    const ratio = Math.min(2, devicePixelRatio), W = Math.round(canvas.clientWidth * ratio), H = Math.round(canvas.clientHeight * ratio);
+    const ratio = Math.min(2, devicePixelRatio) * quality, W = Math.round(canvas.clientWidth * ratio), H = Math.round(canvas.clientHeight * ratio);
     if (!W || !H) return;
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-    const aspect = W / H, a = axes(cam.yaw, cam.pitch), top = smooth(1.1, 1.5, cam.pitch);
-    const dist = fit(Math.PI / 4, cam.pitch, aspect) * (1 - top) + fit(cam.yaw, cam.pitch, aspect) * top;
-    lens = { ...a, zoom: [LENS / aspect, LENS], eye: TARGET.map((v, i) => v - a.fwd[i] * dist) };
+    cam.w = canvas.clientWidth; cam.h = canvas.clientHeight;
+    lens = cam.lens();
+    const { top } = lens;
     const setView = pr => {
       gl.useProgram(pr.p);
       for (const k of ['eye', 'right', 'up', 'fwd']) gl.uniform3fv(pr.u(k), lens[k]);
@@ -226,7 +220,8 @@ export function createRoom(box, onpick) {
     // Turn the short way round.
     const { yaw, pitch } = VIEWS[name], full = 2 * Math.PI;
     cam.yaw = yaw + ((cam.yaw - yaw + Math.PI) % full + full) % full - Math.PI;
-    goal = { yaw, pitch };
+    spin = null;
+    goal = { yaw, pitch, zoom: 1, at: cam.center };
     try { localStorage.setItem('room-view', name); } catch { /* Only a convenience */ }
     before = performance.now();
     redraw();
@@ -236,10 +231,11 @@ export function createRoom(box, onpick) {
     b.type = 'button'; b.textContent = text; b.dataset.view = name; b.onclick = () => go(name);
     tools.append(b);
   }
-  function turn(dx, dy) {
-    goal = null;
-    cam.yaw -= dx;
-    cam.pitch = Math.min(Math.PI / 2, Math.max(.16, cam.pitch + dy));
+  // Zooms about the middle of the view.
+  function zoomBy(by) {
+    goal = spin = null;
+    const x = cam.w / 2, y = cam.h / 2;
+    cam.pinch([[x - 50, y], [x + 50, y]], [[x - 50 * by, y], [x + 50 * by, y]]);
     redraw();
   }
 
@@ -252,24 +248,64 @@ export function createRoom(box, onpick) {
     }).sort((p, q) => p[1] - q[1])[0];
     return near.id && d < 26 ? near.place : null;
   }
-  let drag = null;
-  canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, far: 0 }; canvas.setPointerCapture(e.pointerId); });
+
+  // One finger turns the room. Two zoom, twist and move it.
+  const fingers = new Map();
+  let far = 0, tap = false, pace = [0, 0], movedAt = 0;
+  const spot = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  canvas.addEventListener('pointerdown', e => {
+    if (fingers.size === 2 || e.button) return;
+    goal = spin = null;
+    tap = !fingers.size;
+    far = 0; pace = [0, 0];
+    fingers.set(e.pointerId, spot(e));
+    canvas.setPointerCapture(e.pointerId);
+  });
   canvas.addEventListener('pointermove', e => {
-    if (!drag) { if (lens) canvas.style.cursor = lampAt(e) ? 'pointer' : 'grab'; return; }
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    drag.far += Math.abs(dx) + Math.abs(dy);
-    drag.x = e.clientX; drag.y = e.clientY;
-    if (drag.far > 5) { canvas.style.cursor = 'grabbing'; turn(dx * .008, dy * .006); }
+    if (!fingers.size && lens) canvas.style.cursor = lampAt(e) ? 'pointer' : 'grab';
+    const was = fingers.get(e.pointerId);
+    if (!was) return;
+    const now = spot(e), from = [...fingers.values()];
+    fingers.set(e.pointerId, now);
+    if (from.length === 2) {
+      cam.pinch(from, [...fingers.values()]);
+      return redraw();
+    }
+    const dx = now[0] - was[0], dy = now[1] - was[1];
+    far += Math.hypot(dx, dy);
+    if (tap && far <= 6) return; // Still a tap
+    tap = false;
+    canvas.style.cursor = 'grabbing';
+    const step = [-dx * .008, dy * .006], time = Math.max(1, e.timeStamp - movedAt) / 1000;
+    pace = time > .1 ? [0, 0] : pace.map((v, i) => v * .6 + step[i] / time * .4);
+    movedAt = e.timeStamp;
+    cam.turn(...step);
+    redraw();
   });
-  canvas.addEventListener('pointerup', e => {
-    const place = drag && drag.far <= 5 && lampAt(e);
-    drag = null;
+  function lift(e) {
+    if (!fingers.delete(e.pointerId)) return;
+    const place = e.type === 'pointerup' && tap && lampAt(e);
     if (place) onpick(place);
-  });
-  canvas.addEventListener('pointercancel', () => { drag = null; });
+    // Keep turning after a flick, but not after a pause or a pinch.
+    if (!fingers.size && !tap && e.timeStamp - movedAt < 60 && !reduced.matches) {
+      const speed = Math.hypot(...pace);
+      if (speed > .3) { spin = pace.map(v => v * Math.min(1, 6 / speed)); redraw(); }
+    }
+    tap = false; pace = [0, 0];
+  }
+  canvas.addEventListener('pointerup', lift);
+  canvas.addEventListener('pointercancel', lift);
+  // Pinching a trackpad arrives as a wheel with Control held.
+  canvas.addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * .01)); } }, { passive: false });
   canvas.addEventListener('keydown', e => {
-    const step = { ArrowLeft: [-.15, 0], ArrowRight: [.15, 0], ArrowUp: [0, .1], ArrowDown: [0, -.1] }[e.key];
-    if (step) { e.preventDefault(); turn(...step); }
+    const step = { ArrowLeft: [.15, 0], ArrowRight: [-.15, 0], ArrowUp: [0, .1], ArrowDown: [0, -.1] }[e.key];
+    const by = { '+': 1.25, '=': 1.25, '-': .8 }[e.key];
+    if (!step && (!by || e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    if (by) return zoomBy(by);
+    goal = spin = null;
+    cam.turn(...step);
+    redraw();
   });
   new ResizeObserver(redraw).observe(canvas);
   try { if (localStorage.getItem('room-view') === 'above') Object.assign(cam, VIEWS.above); } catch { /* Start in 3D */ }
