@@ -1,6 +1,6 @@
 import { createRoom } from './room.js';
 import { drawQr } from './qr.js';
-import { api } from './backend.js';
+import { api, myRoom } from './backend.js';
 import { how, installed } from './install.js';
 
 const $ = id => document.getElementById(id);
@@ -530,12 +530,30 @@ function openPhone() {
   if (data.phone.on && !data.phone.code) act('POST', '/phone/code');
 }
 
+// Loads the room file made on the Mac into the phone app.
+function chooseRoom() {
+  const input = h('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Room file', onchange: async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      myRoom.save(await file.text());
+      location.reload(); // Draws the new room
+    } catch (e) { $('room-error').textContent = e.message; }
+    input.value = '';
+  } });
+  return [input, h('button', { type: 'button', onclick: () => { $('room-error').textContent = ''; input.click(); } }, myRoom.loaded ? 'Update my room' : 'Use my room'),
+    h('p', { class: 'hint' }, myRoom.loaded ? 'Your room is saved only on this phone.' : 'Choose my-room.json, the file made on your Mac. Your room is saved only on this phone.'),
+    h('p', { id: 'room-error', class: 'error', role: 'alert' }),
+    myRoom.loaded && h('button', { type: 'button', onclick: e => confirmClick(e.currentTarget, 'Confirm remove room', () => { myRoom.remove(); location.reload(); }) }, 'Go back to the sample room')];
+}
+
 function openSettings() {
   if (solo) return openDialog('settings', 'Settings',
     data.connected && h('p', { class: 'hint' }, 'Your Govee key is saved only on this phone.'),
     h('div', { class: 'stack' },
       h('button', { type: 'button', onclick: async () => { if (await act('POST', '/refresh', {}, 'Lights updated.')) $('settings').close(); } }, 'Find lights again'),
       data.connected && h('button', { type: 'button', onclick: () => { placingAll = true; $('settings').close(); show(data); scrollTo(0, 0); } }, 'Change places'),
+      chooseRoom(),
       data.connected && h('button', { type: 'button', class: 'danger', onclick: e => confirmClick(e.currentTarget, 'Confirm remove key', async () => {
         selected = null;
         if (await act('POST', '/forget-key', {}, 'Key removed from this phone.')) $('settings').close();

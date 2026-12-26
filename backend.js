@@ -1,6 +1,7 @@
 // The phone app's engine: runs here, and talks straight to Govee.
 import { Govee, GoveeError } from './govee.js';
 import { Home } from './home.js';
+import { removeRoom, saveRoom, savedRoom } from './my-room.js';
 import { COLORS, checkKey, match, routes } from './routes.js';
 import { Simulator } from './simulator.js';
 import { BadInput } from './validate.js';
@@ -29,6 +30,8 @@ class Store {
 
 const store = new Store(), key = localStorage.getItem(KEY);
 const home = new Home(store, key ? new Govee(key) : new Simulator());
+
+export const myRoom = { loaded: Boolean(savedRoom()), save: saveRoom, remove: removeRoom };
 
 const table = {
   ...routes(home, store),

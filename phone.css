@@ -14,6 +14,7 @@
 .solo input[type=range] { height: 40px; }
 .solo #toast { bottom: max(20px, env(safe-area-inset-bottom)); }
 .solo button, .solo .hue { touch-action: manipulation; }
+.solo #room-error:empty { display: none; }
 
 /* One column: the outer screen upright, and other phones */
 .solo #room canvas { height: clamp(190px, 38dvh, 320px); }
