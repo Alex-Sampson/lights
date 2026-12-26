@@ -1,0 +1,66 @@
+/* Layouts for the phone app. On iPhone Duo the fold crosses the middle of the
+   open screen, so both open layouts split there and keep the middle clear. */
+.solo {
+  --l: max(16px, env(safe-area-inset-left)); --r: max(16px, env(safe-area-inset-right));
+  --top: calc(56px + env(safe-area-inset-top)); --fold: 32px;
+  -webkit-text-size-adjust: 100%;
+}
+.solo header, .solo main { max-width: none; padding-left: var(--l); padding-right: var(--r); }
+.solo header { position: sticky; top: 0; z-index: 2; height: var(--top); padding-block: env(safe-area-inset-top) 0; flex-wrap: nowrap; background: var(--ground); }
+.solo main { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+.solo button, .solo .hue, .solo input:not([type=range], [type=color]), .solo select { min-height: 42px; }
+.solo .views button { min-height: 34px; }
+.solo .views { position: absolute; margin: 0; top: 10px; right: 10px; }
+.solo input[type=range] { height: 40px; }
+.solo #toast { bottom: max(20px, env(safe-area-inset-bottom)); }
+.solo button, .solo .hue { touch-action: manipulation; }
+
+/* One column: the outer screen upright, and other phones */
+.solo #room canvas { height: clamp(190px, 38dvh, 320px); }
+@media (max-width: 599px) {
+  .solo #controls { padding: 12px 14px 16px; }
+  .solo #controls .row { gap: 8px 12px; }
+  .solo #controls .row + .row { margin-top: 8px; }
+  .solo #controls .quiet { padding-inline: 4px; }
+  .solo .slider { grid-template-columns: 92px 1fr 54px; gap: 10px; flex-basis: 100%; }
+}
+@media (max-height: 700px) { .solo #room canvas { height: 32dvh; } }
+.solo #labels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px 8px 10px; }
+.solo .label { padding: 6px 4px; min-width: 0; font-size: .95rem; }
+.solo .label span { font-size: .8rem; display: block; }
+.solo .others, .solo #labels > p { grid-column: 1 / -1; }
+@media (max-width: 429px) { .solo #labels { grid-template-columns: 1fr 1fr; } }
+
+/* Open upright: room above the fold, controls below it */
+@media (min-width: 600px) and (min-height: 700px) and (orientation: portrait) {
+  .solo main > section:has(#room) {
+    position: sticky; top: var(--top); z-index: 1; display: flex; flex-direction: column;
+    height: calc(50dvh - var(--top) - var(--fold) / 2); margin-bottom: var(--fold); background: #1a292e; border-radius: 14px;
+    box-shadow: 0 0 0 16px var(--ground), 0 var(--fold) 0 var(--ground);
+  }
+  .solo #controls { border-radius: 14px; }
+}
+
+/* Open sideways, or the outer screen turned: room left of the fold, controls right */
+@media (min-width: 560px) and (orientation: landscape) {
+  .solo main { display: grid; grid-template-columns: calc(50vw - var(--l) - var(--fold) / 2) minmax(0, 1fr); column-gap: var(--fold); align-items: start; }
+  .solo main > * { grid-column: 2; }
+  .solo main > section:has(#room) {
+    grid-column: 1; grid-row: 1 / span 9; position: sticky; top: var(--top); display: flex; flex-direction: column;
+    height: calc(100dvh - var(--top) - max(16px, env(safe-area-inset-bottom))); background: #1a292e; border-radius: 14px;
+  }
+  .solo #controls { border-radius: 14px; }
+  .solo #labels { grid-template-columns: 1fr 1fr; }
+  .solo dialog { margin-left: calc(50vw + var(--fold) / 2); margin-right: 0; width: calc(50vw - var(--fold) / 2 - var(--r)); }
+  .solo #toast { left: calc(50vw + var(--fold) / 2); right: var(--r); }
+}
+@media (min-width: 600px) and (min-height: 700px) and (orientation: portrait), (min-width: 560px) and (orientation: landscape) {
+  .solo #room { flex: 1; min-height: 0; border-radius: 14px; }
+  .solo #room canvas { height: 100%; }
+  .solo #labels { flex: none; max-height: 60%; overflow-y: auto; border-radius: 0 0 14px 14px; }
+}
+/* Very short: the outer screen turned sideways */
+@media (max-height: 480px) and (orientation: landscape) {
+  .solo { --top: calc(46px + env(safe-area-inset-top)); --fold: 16px; }
+  .solo .label { padding: 2px 4px; min-height: 0; }
+}
