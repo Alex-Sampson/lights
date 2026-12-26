@@ -35,7 +35,8 @@
 @media (min-width: 600px) and (min-height: 700px) and (orientation: portrait) {
   .solo main > section:has(#room) {
     position: sticky; top: var(--top); z-index: 1; display: flex; flex-direction: column;
-    height: calc(50dvh - var(--top) - var(--fold) / 2); margin-bottom: var(--fold); background: #1a292e; border-radius: 14px;
+    /* Installed, dvh leaves out the status bar, so half of it is added back to reach the fold. */
+    height: calc(50dvh + env(safe-area-inset-top) / 2 - var(--top) - var(--fold) / 2); margin-bottom: var(--fold); background: #1a292e; border-radius: 14px;
     box-shadow: 0 0 0 16px var(--ground), 0 var(--fold) 0 var(--ground);
   }
   .solo #controls { border-radius: 14px; }
@@ -62,5 +63,6 @@
 /* Very short: the outer screen turned sideways */
 @media (max-height: 480px) and (orientation: landscape) {
   .solo { --top: calc(46px + env(safe-area-inset-top)); --fold: 16px; }
-  .solo .label { padding: 2px 4px; min-height: 0; }
+  .solo #labels { grid-auto-rows: max-content; }
+  .solo .label { padding: 2px 4px; min-height: auto; }
 }
