@@ -135,7 +135,7 @@ function show(view) {
   $('problem').hidden = !view.error;
   $('problem').textContent = view.error ?? '';
   updateRoom(view.lights.map(l => ({ id: l.id, place: l.place, on: isOn(l), color: colorOf(l.state), level: (l.state?.brightness ?? 100) / 100 })), selected);
-  section('labels', [view.lights, [...selected], view.error, view.colors], drawLabels);
+  section('labels', [view.lights, [...selected], view.error, view.colors, view.offers], drawLabels);
   drawControls();
   section('looks', [view.looks, view.scheduler?.connected], drawLooks);
   const { scheduler } = view, ready = !solo || scheduler.ready; // The Mac runs its own
@@ -184,6 +184,10 @@ function drawLabels() {
   return [
     ...GROUPS.map(([name, test]) => {
       const lights = data.lights.filter(l => test(l.place));
+      const place = Object.keys(data.offers).find(test), offer = data.lights.find(l => l.id === data.offers[place]);
+      if (!lights.length && offer) return h('button', { class: 'label', 'data-key': name, onclick: async () => {
+        if (await act('PUT', '/places', { places: { [offer.id]: place } }, `${offer.goveeName} is now in the ${name} spot.`)) { selected = new Set([offer.id]); tab = null; show(data); }
+      } }, h('b', {}, name), h('span', { class: 'offer' }, `Use “${offer.goveeName}”`));
       return lights.length ? label(name, lights) : h('div', { class: 'label' }, h('b', {}, name), h('span', {}, data.lights.some(l => !l.place) ? 'Not placed yet' : 'No smart bulb yet'));
     }),
     others.length > 0 && h('details', { class: 'others', open: othersOpen, ontoggle: e => { othersOpen = e.target.open; } },

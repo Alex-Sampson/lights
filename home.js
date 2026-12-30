@@ -1,7 +1,7 @@
 // Holds the lights, looks and automations, whichever backend is connected.
 import { commands } from './govee.js';
 import { BadInput } from './validate.js';
-import { PLACES, PRACTICE, guessPlaces } from './places.js';
+import { PLACES, PRACTICE, guessPlaces, offerPlaces } from './places.js';
 import { addDays, nextOccurrence, occurrence, sunTimes, zoneParts } from './time.js';
 
 // Reading state costs one Govee request per light. Once a minute, and only
@@ -270,7 +270,7 @@ export class Home {
     for (const a of automations) for (const id of ids(a.action.deviceIds ?? [])) names[id] = this.nameOf(id);
     return {
       now, today: { minutes: today.hh * 60 + today.mm }, settings,
-      sun: sunTimes(today, settings), error: this.error, log, colors: this.store.colors, places: PLACES, names, suggested: guessPlaces(unplaced, taken),
+      sun: sunTimes(today, settings), error: this.error, log, colors: this.store.colors, places: PLACES, names, suggested: guessPlaces(unplaced, taken), offers: offerPlaces(this.devices, id => this.placeOf(id)),
       looks: looks.map(l => ({ ...l, lights: Object.fromEntries(Object.entries(l.lights).map(([id, s]) => [this.resolve(id), s])) })),
       lights: this.devices.map(d => ({
         ...d, name: this.nameOf(d.id), goveeName: d.name, place: this.placeOf(d.id), state: this.states.get(d.id) ?? null, fade: this.fades.has(d.id)

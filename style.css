@@ -46,6 +46,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--lamp); }
 #labels { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px; background: #1a292e; }
 .label { flex: 1 1 130px; display: block; text-align: center; line-height: 1.3; padding: 6px 10px; background: none; border-color: transparent; white-space: normal; }
 .label b { font-weight: 600; display: block; }
+.label .offer { color: var(--lamp); }
 .label span { font-size: .85rem; color: var(--soft); }
 .label[aria-pressed=true] { border-color: var(--lamp); background: var(--ground); }
 .others { flex: 1 1 100%; }
