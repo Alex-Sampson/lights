@@ -70,7 +70,7 @@ function kelvinToHex(k) {
 }
 const colorOf = s => !s || s.power === false ? '#51666b'
   : s.mode === 'white' ? kelvinToHex(s.kelvin) : s.mode === 'color' ? s.color : s.mode === 'scene' ? '#b99cf0' : '#ffd9a0';
-const whiteName = k => k < 3000 ? 'warm white' : k < 4500 ? 'soft white' : k < 5800 ? 'neutral white' : 'cool white';
+const whiteName = k => k < 1500 ? 'ember glow' : k < 2000 ? 'candle glow' : k < 3000 ? 'warm white' : k < 4500 ? 'soft white' : k < 5800 ? 'neutral white' : 'cool white';
 const colorName = hex => data.colors.find(c => c.hex === hex)?.name;
 function describe(s) {
   if (!s) return 'No reading yet';
@@ -257,7 +257,9 @@ function modeControl(mode, setting, lights, pick, live = false) {
   if (mode === 'white') {
     const min = Math.max(...lights.map(l => l.supports.white.min)), max = Math.min(...lights.map(l => l.supports.white.max));
     const value = Math.min(max, Math.max(min, setting.kelvin ?? 2700));
-    return slider('Temperature', { min, max, step: 100, value }, k => `${k} K`, kelvin => pick({ mode, kelvin }), 'white');
+    // Evenly spaced to the eye, which gives the warm end the room it needs.
+    const at = k => -1e6 / k, kelvin = x => Math.min(max, Math.max(min, Math.round(-1e6 / x / 50) * 50));
+    return slider('Temperature', { min: at(min), max: at(max), step: 'any', value: at(value) }, x => `${kelvin(x)} K`, x => pick({ mode, kelvin: kelvin(x) }), 'white');
   }
   if (mode === 'color') {
     const now = setting.mode === 'color' ? setting.color : null, editing = live && editingColors;

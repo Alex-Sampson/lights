@@ -1,5 +1,7 @@
 // Govee's cloud API: https://developer.govee.com/reference
 
+import { EMBER } from './bulbs.js';
+
 const BASE = 'https://openapi.api.govee.com/router/api/v1';
 const CAP = 'devices.capabilities.';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -28,7 +30,8 @@ export function toDevice(raw) {
     supports: {
       brightness: Boolean(find('brightness')),
       color: Boolean(find('colorRgb')),
-      white: range ? { min: range.min, max: range.max } : null,
+      // Below what the bulb calls white, its colors carry on down to an ember glow.
+      white: range ? { min: find('colorRgb') ? Math.min(EMBER, range.min) : range.min, max: range.max, bulb: range.min } : null,
       scenes: Boolean(find('lightScene')),
     },
   };

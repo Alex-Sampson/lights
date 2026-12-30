@@ -2,7 +2,7 @@
 import { intToHex } from './govee.js';
 import { PLACES, PRACTICE } from './places.js';
 
-const supports = { brightness: true, color: true, white: { min: 2000, max: 9000 }, scenes: true };
+const supports = { brightness: true, color: true, white: { min: 1200, max: 9000, bulb: 2000 }, scenes: true };
 const SCENES = ['Sunrise', 'Sunset', 'Forest', 'Ocean', 'Aurora', 'Candlelight', 'Reading', 'Movie'];
 
 export class Simulator {

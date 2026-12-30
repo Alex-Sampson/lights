@@ -1,5 +1,6 @@
 // Holds the lights, looks and automations, whichever backend is connected.
 import { commands } from './govee.js';
+import { chosen, glow, kindOf, toBulb, whiteFrom } from './bulbs.js';
 import { BadInput } from './validate.js';
 import { PLACES, PRACTICE, guessPlaces, offerPlaces } from './places.js';
 import { addDays, nextOccurrence, occurrence, sunTimes, zoneParts } from './time.js';
@@ -26,6 +27,7 @@ export class Home {
     this.devices = devices;
     this.states = new Map();
     this.scenes = new Map();
+    this.sent = new Map();
     this.fades = new Map();
     this.error = null;
     this.refreshedAt = 0;
@@ -35,6 +37,10 @@ export class Home {
 
   placeOf(id) {
     return id.startsWith(PRACTICE) ? id.slice(PRACTICE.length) : this.store.places[id] ?? null;
+  }
+
+  kind(d) {
+    return kindOf(d.sku, this.placeOf(d.id));
   }
 
   inRoom(d) {
@@ -95,6 +101,8 @@ export class Home {
         const old = this.states.get(d.id);
         // A command sent just before or during this request is newer than its answer.
         if (this.backend !== backend || old?.changedAt > asked - 5000) return;
+        const last = this.sent.get(d.id);
+        if (s.mode === 'color') Object.assign(s, last?.sent === s.color ? last.patch : chosen(d, s.color, this.store.colors ?? [], this.kind(d)));
         // Govee reports a scene only as a color, so remember the one we set.
         if (old?.mode === 'scene' && s.power) Object.assign(s, { mode: 'scene', scene: old.scene });
         this.states.set(d.id, { ...s, readAt: asked });
@@ -117,6 +125,13 @@ export class Home {
   async send(d, patch, ...caps) {
     for (const cap of caps) await this.backend.control(d, cap);
     this.states.set(d.id, { online: true, ...this.states.get(d.id), ...patch, changedAt: this.now() });
+  }
+
+  // Corrected for this kind of bulb, and remembered so it reads back as what was chosen.
+  async sendColor(d, patch, hex) {
+    const sent = toBulb(this.kind(d), hex);
+    await this.send(d, patch, commands.color(sent));
+    this.sent.set(d.id, { sent, patch });
   }
 
   cancelFade(id) {
@@ -147,9 +162,10 @@ export class Home {
     if (setting.mode === 'white' && d.supports.white) {
       const { min, max } = d.supports.white;
       const kelvin = Math.min(max, Math.max(min, setting.kelvin));
-      await this.send(d, { mode: 'white', kelvin }, commands.kelvin(kelvin));
+      if (d.supports.color && kelvin < whiteFrom(d)) await this.sendColor(d, { mode: 'white', kelvin }, glow(kelvin));
+      else await this.send(d, { mode: 'white', kelvin }, commands.kelvin(kelvin));
     } else if (setting.mode === 'color' && d.supports.color) {
-      await this.send(d, { mode: 'color', color: setting.color }, commands.color(setting.color));
+      await this.sendColor(d, { mode: 'color', color: setting.color }, setting.color);
     } else if (setting.mode === 'scene') {
       const scene = (await this.listScenes(id)).find(s => s.name === setting.scene);
       if (!scene) throw new BadInput(`${this.nameOf(id)} does not have the scene “${setting.scene}”.`);
