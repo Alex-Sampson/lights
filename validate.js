@@ -32,6 +32,9 @@ export function setting(v) {
   } else if (v.mode === 'color') {
     need(/^#[0-9a-f]{6}$/i.test(v.color), 'Choose a color.');
     Object.assign(out, { mode: 'color', color: v.color.toLowerCase() });
+  } else if (v.mode === 'sunrise') {
+    need(int(v.kelvin, 2000, 6500), 'Choose the white a sunrise ends on.');
+    Object.assign(out, { mode: 'sunrise', kelvin: v.kelvin });
   } else if (v.mode === 'scene') {
     need(typeof v.scene === 'string' && v.scene, 'Choose a scene.');
     Object.assign(out, { mode: 'scene', scene: v.scene });
@@ -59,6 +62,7 @@ export function automation(v) {
     action = { kind: 'set', deviceIds: ids(a.deviceIds), setting: setting(a.setting) };
     const fade = a.fadeMinutes ?? 0;
     need(int(fade, 0, 120), 'A fade can last up to 120 minutes.');
+    need(action.setting.mode !== 'sunrise' || fade >= 5, 'A sunrise lasts at least 5 minutes.');
     if (fade) action.fadeMinutes = fade;
   }
   return { name: name(v.name), enabled: v.enabled !== false, trigger, action };

@@ -76,6 +76,19 @@ export function glow(kelvin) {
 // Below this, a corrected color is truer than the bulb's own white. Above it, the white is as true and far brighter.
 export const whiteFrom = d => pairs[d.sku] ? Math.max(2400, d.supports.white.bulb) : d.supports.white.bulb;
 
+// ---- Sunrise: part runs from 0 to 1, from a faint ember glow to the white it ends on ----
+export function sunriseAt(d, part, { kelvin, brightness }) {
+  const { white, color } = d.supports, even = k => 1e6 / k; // Evenly spaced to the eye
+  const early = .8; // The color arrives before full brightness, so the end is gradual too
+  const at = k => early * Math.min(1, (even(EMBER) - even(k)) / (even(EMBER) - even(kelvin)));
+  const now = part >= early ? kelvin : Math.round(1e6 / (even(EMBER) + (even(kelvin) - even(EMBER)) * part / early) / 50) * 50;
+  // A bulb's own white is about three times as bright as its colors, so the level drops back where they meet.
+  const turn = white && color && kelvin > whiteFrom(d) ? at(whiteFrom(d)) : 1;
+  const level = turn === 1 ? 1 + 99 * part ** 1.7
+    : now < whiteFrom(d) ? 1 + 59 * Math.min(1, part / turn) ** 1.7 : 20 + 80 * Math.max(0, (part - turn) / (1 - turn)) ** 1.3;
+  return { level: Math.max(1, Math.round(level * brightness / 100)), kelvin: white ? Math.max(white.min, now) : null };
+}
+
 // Reads a bulb's color back as what was chosen: a glow, a named color, or the color it shows.
 export function chosen(d, hex, named, kind = d.sku) {
   const { white } = d.supports, end = white && white.bulb > EMBER ? whiteFrom(d) : 0;

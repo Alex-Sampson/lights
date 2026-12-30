@@ -24,6 +24,7 @@
   .solo #controls { padding: 12px 14px 16px; }
   .solo #controls .row { gap: 8px 12px; }
   .solo #editor .segments button { padding-inline: 9px; }
+  .solo #editor .segments { flex-wrap: wrap; }
   .solo #controls .row + .row { margin-top: 8px; }
   .solo #controls .quiet { padding-inline: 4px; }
   .solo .slider { grid-template-columns: 92px 1fr 54px; gap: 10px; flex-basis: 100%; }

@@ -69,14 +69,14 @@ function kelvinToHex(k) {
   return '#' + [r, g, b].map(x => clamp(x).toString(16).padStart(2, '0')).join('');
 }
 const colorOf = s => !s || s.power === false ? '#51666b'
-  : s.mode === 'white' ? kelvinToHex(s.kelvin) : s.mode === 'color' ? s.color : s.mode === 'scene' ? '#b99cf0' : '#ffd9a0';
+  : s.mode === 'white' ? kelvinToHex(s.kelvin) : s.mode === 'sunrise' ? kelvinToHex(1900) : s.mode === 'color' ? s.color : s.mode === 'scene' ? '#b99cf0' : '#ffd9a0';
 const whiteName = k => k < 1500 ? 'ember glow' : k < 2000 ? 'candle glow' : k < 3000 ? 'warm white' : k < 4500 ? 'soft white' : k < 5800 ? 'neutral white' : 'cool white';
 const colorName = hex => data.colors.find(c => c.hex === hex)?.name;
 function describe(s) {
   if (!s) return 'No reading yet';
   if (s.online === false) return 'Offline';
   if (!s.power) return 'Off';
-  const look = s.mode === 'scene' ? s.scene : s.mode === 'white' ? whiteName(s.kelvin) : s.mode === 'color' ? colorName(s.color) ?? 'custom color' : null;
+  const look = s.mode === 'scene' ? s.scene : s.mode === 'white' ? whiteName(s.kelvin) : s.mode === 'sunrise' ? `sunrise to ${whiteName(s.kelvin)}` : s.mode === 'color' ? colorName(s.color) ?? 'custom color' : null;
   return [s.brightness ? `${s.brightness}%` : 'On', look].filter(Boolean).join(', ');
 }
 const homeTime = (ms, opts = { hour: 'numeric', minute: '2-digit' }) =>
@@ -137,7 +137,7 @@ function show(view) {
   updateRoom(view.lights.map(l => ({ id: l.id, place: l.place, on: isOn(l), color: colorOf(l.state), level: (l.state?.brightness ?? 100) / 100 })), selected);
   section('labels', [view.lights, [...selected], view.error, view.colors, view.offers], drawLabels);
   drawControls();
-  section('looks', [view.looks, view.scheduler?.connected], drawLooks);
+  section('looks', [view.looks, view.scheduler?.connected, view.starters, view.lights.filter(inRoom).length], drawLooks);
   const { scheduler } = view, ready = !solo || scheduler.ready; // The Mac runs its own
   $('new-automation').hidden = $('day').hidden = $('activity').hidden = !ready;
   if (ready) section('day', [view.automations, view.sun, view.today, view.looks, view.settings], drawDay);
@@ -261,6 +261,10 @@ function modeControl(mode, setting, lights, pick, live = false) {
     const at = k => -1e6 / k, kelvin = x => Math.min(max, Math.max(min, Math.round(-1e6 / x / 50) * 50));
     return slider('Temperature', { min: at(min), max: at(max), step: 'any', value: at(value) }, x => `${kelvin(x)} K`, x => pick({ mode, kelvin: kelvin(x) }), 'white');
   }
+  if (mode === 'sunrise') {
+    return h('div', { class: 'sunrise' }, slider('Ends at', { min: 2000, max: 5000, step: 100, value: setting.kelvin }, k => `${k} K`, kelvin => pick({ mode, kelvin }), 'day'),
+      h('p', { class: 'hint' }, 'Starts as a faint ember glow, then slowly brightens to this. Lower is warmer.'));
+  }
   if (mode === 'color') {
     const now = setting.mode === 'color' ? setting.color : null, editing = live && editingColors;
     return h('div', { class: 'colors' },
@@ -318,11 +322,12 @@ function drawControls() {
 }
 
 function drawLooks() {
-  if (!data.looks.length) return h('p', { class: 'empty' }, 'Set your lights how you like them, ' + `then save that as a look you can bring back${solo && !data.scheduler.connected ? '' : ' or schedule'}.`);
-  return data.looks.map(l => h('div', { class: 'look' },
+  const starters = data.starters.length === 3 && data.lights.some(inRoom) && h('button', { 'data-key': 'starters', onclick: () => act('POST', '/looks/starters', {}, 'Three looks added.') }, `Add ${data.starters.join(', ')}`);
+  if (!data.looks.length) return [h('p', { class: 'empty' }, 'Set your lights how you like them, ' + `then save that as a look you can bring back${solo && !data.scheduler.connected ? '' : ' or schedule'}.`), starters];
+  return [starters, ...data.looks.map(l => h('div', { class: 'look' },
     h('button', { 'data-key': l.id, onclick: () => act('POST', `/looks/${l.id}/apply`, {}, `${l.name} is on.`) },
       h('span', { class: 'dots', 'aria-hidden': 'true' }, Object.values(l.lights).map(s => h('i', { style: { '--c': colorOf(s) } }))), l.name),
-    h('button', { class: 'quiet', 'aria-label': `Delete ${l.name}`, onclick: e => confirmClick(e.currentTarget, 'Delete?', () => act('DELETE', `/looks/${l.id}`, {}, `${l.name} deleted.`)) }, '×')));
+    h('button', { class: 'quiet', 'aria-label': `Delete ${l.name}`, onclick: e => confirmClick(e.currentTarget, 'Delete?', () => act('DELETE', `/looks/${l.id}`, {}, `${l.name} deleted.`)) }, '×')))];
 }
 // First click asks, second click does it.
 function confirmClick(button, question, go) {
@@ -462,11 +467,15 @@ function editAutomation(existing) {
       select.value = a.lookId;
       return keepFocus(what, kind, h('div', { class: 'row' }, select));
     }
-    const s = a.setting, lights = data.lights.filter(l => a.deviceIds.includes(l.id)), modes = [...modesFor(lights), [undefined, 'Keep color']];
+    const s = a.setting, lights = data.lights.filter(l => a.deviceIds.includes(l.id)), modes = [...modesFor(lights), ...(lights.length && lights.every(l => l.supports.white && l.supports.brightness) ? [['sunrise', 'Sunrise']] : []), [undefined, 'Keep color']];
     if (s.power && !modes.some(([m]) => m === s.mode)) s.mode = modes[0][0];
     if (s.mode === 'white') s.kelvin ??= 2700;
+    if (s.mode === 'sunrise') {
+      if (!(s.kelvin >= 2000 && s.kelvin <= 5000)) s.kelvin = 2700;
+      if (!(a.fadeMinutes >= 5)) a.fadeMinutes = 30;
+    }
     if (s.mode === 'color') s.color ??= '#ff9d2e';
-    const pick = v => { Object.assign(s, v); drawWhat(); };
+    const pick = v => { if (v.mode === 'sunrise' && s.mode !== 'sunrise') Object.assign(s, { kelvin: 2700, brightness: 60 }); Object.assign(s, v); drawWhat(); };
     const sample = s.mode === 'color' && h('span', { class: 'swatch', style: { '--c': s.color }, title: 'Chosen color' });
     keepFocus(what, kind,
       h('div', { class: 'row checks' }, wholeCeiling(a), data.lights.filter(inRoom).sort(byPlace).map(l => pickLight(a, l))),
@@ -479,8 +488,8 @@ function editAutomation(existing) {
         h('div', { class: 'row' }, slider('Brightness', { min: 1, max: 100, value: s.brightness ?? 100 }, b => `${b}%`, v => { s.brightness = v; })),
         h('div', { class: 'row' }, segments('Light type', modes, s.mode, mode => pick({ mode })), sample, s.mode && modeControl(s.mode, s, lights, pick)),
       ],
-      h('div', { class: 'row' }, h('label', {}, s.power ? 'Fade over ' : 'Fade out over ', h('select', { 'data-key': 'fade', onchange: e => { a.fadeMinutes = +e.target.value; } },
-        [...new Set([0, 1, 5, 10, 15, 20, 30, 45, 60, a.fadeMinutes ?? 0])].sort((x, y) => x - y).map(m =>
+      h('div', { class: 'row' }, h('label', {}, s.mode === 'sunrise' ? 'Sunrise lasts ' : s.power ? 'Fade over ' : 'Fade out over ', h('select', { 'data-key': 'fade', onchange: e => { a.fadeMinutes = +e.target.value; } },
+        [...new Set([0, 1, 5, 10, 15, 20, 30, 45, 60, a.fadeMinutes ?? 0])].filter(m => s.mode !== 'sunrise' || m >= 5).sort((x, y) => x - y).map(m =>
           h('option', { value: m, selected: m === (a.fadeMinutes ?? 0) }, m ? `${m} min` : 'No fade'))))));
   };
   drawWhen(); drawWhat();

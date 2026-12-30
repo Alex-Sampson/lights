@@ -1,8 +1,9 @@
 // Holds the lights, looks and automations, whichever backend is connected.
 import { commands } from './govee.js';
-import { chosen, glow, kindOf, toBulb, whiteFrom } from './bulbs.js';
+import { chosen, glow, kindOf, sunriseAt, toBulb, whiteFrom } from './bulbs.js';
 import { BadInput } from './validate.js';
 import { PLACES, PRACTICE, guessPlaces, offerPlaces } from './places.js';
+import { STARTERS } from './starters.js';
 import { addDays, nextOccurrence, occurrence, sunTimes, zoneParts } from './time.js';
 
 // Reading state costs one Govee request per light. Once a minute, and only
@@ -134,6 +135,11 @@ export class Home {
     this.sent.set(d.id, { sent, patch });
   }
 
+  setWhite(d, kelvin) {
+    if (d.supports.color && kelvin < whiteFrom(d)) return this.sendColor(d, { mode: 'white', kelvin }, glow(kelvin));
+    return this.send(d, { mode: 'white', kelvin }, commands.kelvin(kelvin));
+  }
+
   cancelFade(id) {
     clearTimeout(this.fades.get(id)?.timer);
     this.fades.delete(id);
@@ -155,15 +161,22 @@ export class Home {
     }
 
     const fading = fadeMinutes && d.supports.brightness;
-    const from = state?.power ? state.brightness ?? 1 : 1;
-    if (!state?.power) await this.send(d, { power: true }, commands.power(true));
+    const rise = setting.mode === 'sunrise' && { kelvin: setting.kelvin, brightness: setting.brightness ?? 100 };
+    const from = state?.power && !rise ? state.brightness ?? 1 : 1;
+    // Dimmed first: a light that is off comes on at that level, with no flash at its last one.
     if (fading) await this.send(d, { brightness: from }, commands.brightness(from));
+    if (!state?.power) await this.send(d, { power: true }, commands.power(true));
+    if (rise && fading) {
+      const { kelvin } = sunriseAt(d, 0, rise);
+      if (kelvin) await this.setWhite(d, kelvin);
+      return this.fade(d, from, rise.brightness, fadeMinutes, null, rise);
+    }
+    if (rise) setting = { ...setting, mode: 'white' };
 
     if (setting.mode === 'white' && d.supports.white) {
       const { min, max } = d.supports.white;
       const kelvin = Math.min(max, Math.max(min, setting.kelvin));
-      if (d.supports.color && kelvin < whiteFrom(d)) await this.sendColor(d, { mode: 'white', kelvin }, glow(kelvin));
-      else await this.send(d, { mode: 'white', kelvin }, commands.kelvin(kelvin));
+      await this.setWhite(d, kelvin);
     } else if (setting.mode === 'color' && d.supports.color) {
       await this.sendColor(d, { mode: 'color', color: setting.color }, setting.color);
     } else if (setting.mode === 'scene') {
@@ -179,17 +192,19 @@ export class Home {
   }
 
   // Works from elapsed time, so a fade catches up after a delay.
-  fade(d, from, to, minutes, done) {
+  fade(d, from, to, minutes, done, rise) {
     const start = this.now(), length = minutes * 60000;
     const run = { to, endsAt: start + length };
     this.fades.set(d.id, run);
-    let last = from;
+    let last = from, white = null;
     const step = async () => {
       const part = Math.min(1, (this.now() - start) / length);
-      const level = Math.round(from + (to - from) * part);
+      const { level, kelvin } = rise ? sunriseAt(d, part, rise) : { level: Math.round(from + (to - from) * part) };
       try {
         if (level !== last) await this.send(d, { brightness: level }, commands.brightness(level));
         last = level;
+        if (kelvin && kelvin !== white && this.fades.get(d.id) === run) await this.setWhite(d, kelvin);
+        white = kelvin;
         if (this.fades.get(d.id) !== run) return;
         if (part === 1) {
           this.fades.delete(d.id);
@@ -237,6 +252,18 @@ export class Home {
     this.store.looks.push(look);
     this.store.save();
     return look;
+  }
+
+  // Adds the looks to start from, for the lights in this room.
+  addStarters() {
+    const room = this.devices.filter(d => this.inRoom(d)), { looks } = this.store;
+    if (!room.length) throw new BadInput('There are no lights in this room yet.');
+    for (const { name, ...places } of STARTERS) {
+      if (looks.some(l => l.name === name)) continue;
+      const lights = Object.fromEntries(room.map(d => [d.id, { ...places[this.placeOf(d.id).split('-')[0]] }]));
+      looks.push({ id: crypto.randomUUID(), name, lights });
+    }
+    this.store.save();
   }
 
   async run(automation, late = false) {
@@ -287,6 +314,7 @@ export class Home {
     return {
       now, today: { minutes: today.hh * 60 + today.mm }, settings,
       sun: sunTimes(today, settings), error: this.error, log, colors: this.store.colors, places: PLACES, names, suggested: guessPlaces(unplaced, taken), offers: offerPlaces(this.devices, id => this.placeOf(id)),
+      starters: STARTERS.map(s => s.name).filter(n => !looks.some(l => l.name === n)),
       looks: looks.map(l => ({ ...l, lights: Object.fromEntries(Object.entries(l.lights).map(([id, s]) => [this.resolve(id), s])) })),
       lights: this.devices.map(d => ({
         ...d, name: this.nameOf(d.id), goveeName: d.name, place: this.placeOf(d.id), state: this.states.get(d.id) ?? null, fade: this.fades.has(d.id)
