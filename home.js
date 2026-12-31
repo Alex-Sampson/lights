@@ -15,6 +15,9 @@ const OTHER_ROOMS_TTL = 10 * 60000; // Lights outside this room are checked less
 export const GRACE = 10 * 60000;
 const FADE_STEP = 5000;
 
+// A light in a look that a wake-up rises to.
+export const rising = s => s.power && s.mode === 'white' ? { ...s, mode: 'sunrise' } : s;
+
 export class Home {
   constructor(store, backend, { now = Date.now, fadeStep = FADE_STEP } = {}) {
     Object.assign(this, { store, now, fadeStep });
@@ -232,10 +235,10 @@ export class Home {
     if (failed.length) throw new BadInput(failed.join(' '));
   }
 
-  applyLook(id) {
+  applyLook(id, { sunrise, fadeMinutes } = {}) {
     const look = this.store.looks.find(l => l.id === id);
     if (!look) throw new BadInput('That look no longer exists.');
-    return this.applyMany(Object.entries(look.lights));
+    return this.applyMany(Object.entries(look.lights).map(([l, s]) => [l, sunrise ? rising(s) : s]), fadeMinutes);
   }
 
   captureLook(name) {
@@ -254,12 +257,12 @@ export class Home {
     return look;
   }
 
-  // Adds the looks to start from, for the lights in this room.
-  addStarters() {
+  // Adds the looks to start from, or just one, for the lights in this room.
+  addStarters(only) {
     const room = this.devices.filter(d => this.inRoom(d)), { looks } = this.store;
     if (!room.length) throw new BadInput('There are no lights in this room yet.');
     for (const { name, ...places } of STARTERS) {
-      if (looks.some(l => l.name === name)) continue;
+      if (looks.some(l => l.name === name) || (only && only !== name)) continue;
       const lights = Object.fromEntries(room.map(d => [d.id, { ...places[this.placeOf(d.id).split('-')[0]] }]));
       looks.push({ id: crypto.randomUUID(), name, lights });
     }
@@ -269,7 +272,7 @@ export class Home {
   async run(automation, late = false) {
     const { action } = automation;
     try {
-      if (action.kind === 'look') await this.applyLook(action.lookId);
+      if (action.kind === 'look') await this.applyLook(action.lookId, action);
       else await this.applyMany(action.deviceIds.map(id => [id, action.setting]), action.fadeMinutes);
       this.store.note(`${automation.name} ran${late ? ' late, after the Mac woke' : ''}.`);
     } catch (e) {

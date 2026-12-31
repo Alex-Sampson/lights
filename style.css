@@ -112,6 +112,13 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .auto small { display: block; font-weight: 400; color: var(--soft); font-size: .88rem; }
 .auto.paused .when, .auto.paused .what { opacity: .6; }
 .auto .actions { display: flex; gap: 8px; align-items: center; }
+.wake { margin-bottom: 14px; }
+.wake-days { margin-top: 10px; }
+.wake-day { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.wake-days + .hint { margin: 10px 0 0; }
+.wake-day input:disabled { opacity: .35; }
+.ends { display: grid; gap: 6px; width: 100%; }
+.ends select { min-width: 0; }
 .switch { appearance: none; width: 44px; height: 26px; margin: 0; border-radius: 13px; background: var(--line); position: relative; cursor: pointer; flex: none; }
 .switch::after { content: ""; position: absolute; inset: 3px auto auto 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); transition: translate .15s; }
 .switch:checked { background: var(--lamp); }

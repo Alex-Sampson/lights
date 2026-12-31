@@ -42,14 +42,19 @@ export function setting(v) {
   return out;
 }
 
+const clock = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+
 export function automation(v) {
   const t = v.trigger ?? {}, a = v.action ?? {};
   need(['time', 'sunrise', 'sunset'].includes(t.type), 'Choose when this should run.');
   need(Array.isArray(t.days) && t.days.length && t.days.every(d => int(d, 0, 6)), 'Choose at least one day.');
   const trigger = { type: t.type, days: [...new Set(t.days)].sort() };
   if (t.type === 'time') {
-    need(/^([01]\d|2[0-3]):[0-5]\d$/.test(t.time), 'Enter a time.');
+    need(clock(t.time), 'Enter a time.');
     trigger.time = t.time;
+    const times = Object.entries(t.times ?? {}).filter(([, at]) => at !== t.time);
+    need(times.every(([d, at]) => /^[0-6]$/.test(d) && clock(at)), 'Enter a time for each day.');
+    if (times.length) trigger.times = Object.fromEntries(times);
   } else {
     need(int(t.offset, -180, 180), 'The sunrise or sunset offset must be within 180 minutes.');
     trigger.offset = t.offset;
@@ -58,6 +63,10 @@ export function automation(v) {
   if (a.kind === 'look') {
     need(typeof a.lookId === 'string' && a.lookId, 'Choose a look.');
     action = { kind: 'look', lookId: a.lookId };
+    if (a.sunrise) {
+      need(int(a.fadeMinutes, 5, 120), 'A sunrise lasts from 5 to 120 minutes.');
+      Object.assign(action, { sunrise: true, fadeMinutes: a.fadeMinutes });
+    }
   } else {
     action = { kind: 'set', deviceIds: ids(a.deviceIds), setting: setting(a.setting) };
     const fade = a.fadeMinutes ?? 0;

@@ -90,6 +90,12 @@ function whenText(t) {
   const name = t.type === 'sunrise' ? 'Sunrise' : 'Sunset';
   return t.offset ? `${Math.abs(t.offset)} min ${t.offset > 0 ? 'after' : 'before'} ${t.type}` : name;
 }
+// Each time an automation runs, with its days.
+function whenGroups(t) {
+  if (!t.times) return [[whenText(t), daysText(t.days)]];
+  const groups = Map.groupBy(t.days, d => t.times[d] ?? t.time);
+  return [...groups].sort(([a], [b]) => a < b ? -1 : 1).map(([at, days]) => [clock(at), daysText(days)]);
+}
 function daysText(days) {
   const key = days.join('');
   return { '0123456': 'Every day', '12345': 'Weekdays', '06': 'Weekends' }[key] ?? days.map(d => DAYS[d]).join(', ');
@@ -102,10 +108,11 @@ function lightNames(ids) {
 // A look made on another phone comes with the automation that uses it.
 const lookFor = a => data.looks.find(l => l.id === a.lookId) ?? a.look;
 function actionText(a) {
+  if (a.sunrise) return `Sunrise over ${a.fadeMinutes} min, ending on ${lookFor(a)?.name ?? 'a deleted look'}`;
   if (a.kind === 'look') return `Look: ${lookFor(a)?.name ?? 'deleted'}`;
   return `${lightNames(a.deviceIds)}: ${describe(a.setting).toLowerCase()}${a.fadeMinutes ? `, over ${a.fadeMinutes} min` : ''}`;
 }
-const actionColor = a => a.kind === 'set' ? colorOf(a.setting)
+const actionColor = a => a.sunrise ? kelvinToHex(1900) : a.kind === 'set' ? colorOf(a.setting)
   : colorOf(Object.values(lookFor(a)?.lights ?? {}).find(s => s.power));
 
 // ---- Rendering: each section redraws only when its own data changed ----
@@ -322,7 +329,7 @@ function drawControls() {
 }
 
 function drawLooks() {
-  const starters = data.starters.length === 3 && data.lights.some(inRoom) && h('button', { 'data-key': 'starters', onclick: () => act('POST', '/looks/starters', {}, 'Three looks added.') }, `Add ${data.starters.join(', ')}`);
+  const starters = data.starters.length > 1 && data.lights.some(inRoom) && h('button', { 'data-key': 'starters', onclick: () => act('POST', '/looks/starters', {}, 'Looks added.') }, `Add ${data.starters.join(', ')}`);
   if (!data.looks.length) return [h('p', { class: 'empty' }, 'Set your lights how you like them, ' + `then save that as a look you can bring back${solo && !data.scheduler.connected ? '' : ' or schedule'}.`), starters];
   return [starters, ...data.looks.map(l => h('div', { class: 'look' },
     h('button', { 'data-key': l.id, onclick: () => act('POST', `/looks/${l.id}/apply`, {}, `${l.name} is on.`) },
@@ -380,7 +387,7 @@ function drawDay() {
     h('div', { class: 'track', style: { '--sky': sky } },
       data.automations.filter(a => a.today !== null).map(a => h('button', {
         class: 'mark' + (a.enabled ? '' : ' off'), 'data-key': a.id, title: `${homeTime(a.today)}  ${a.name}`, 'aria-label': `Edit ${a.name}, ${homeTime(a.today)}`,
-        style: { left: pct(minutesOf(a.today)), '--c': actionColor(a.action) }, onclick: () => editAutomation(a),
+        style: { left: pct(minutesOf(a.today)), '--c': actionColor(a.action) }, onclick: () => edit(a),
       })),
       h('div', { class: 'now', style: { left: pct(data.today.minutes) } })),
     h('div', { class: 'hours' }, ['12 AM', '6 AM', 'Noon', '6 PM', '12 AM'].map((t, i) => h('span', { style: { left: `${i * 25}%`, translate: `${i * -25}% 0` } }, t))),
@@ -391,14 +398,15 @@ function drawDay() {
 
 function drawAutomations() {
   const trouble = data.scheduler?.error && h('p', { class: 'error' }, `${data.scheduler.error} Your automations still run.`);
-  if (!data.automations.length) return [trouble, h('p', { class: 'empty' }, 'No automations yet. Try a slow fade-in before your alarm, or lamps on at sunset.')];
-  return [trouble, ...data.automations.map(a => h('div', { class: 'auto' + (a.enabled ? '' : ' paused') },
-    h('div', { class: 'when' }, whenText(a.trigger), h('small', {}, daysText(a.trigger.days))),
+  const wake = !data.automations.some(a => a.action.sunrise) && h('button', { class: 'wake', 'data-key': 'wake', onclick: () => editWake() }, 'Set up a wake-up');
+  if (!data.automations.length) return [trouble, h('p', { class: 'empty' }, 'No automations yet. Try lamps on at sunset, or a wake-up that brightens like a sunrise.'), wake];
+  return [trouble, wake, ...data.automations.map(a => h('div', { class: 'auto' + (a.enabled ? '' : ' paused') },
+    h('div', { class: 'when' }, whenGroups(a.trigger).flatMap(([at, days]) => [at, h('small', {}, days)])),
     h('div', { class: 'what' }, h('b', {}, a.name), h('small', {}, actionText(a.action)),
       h('small', {}, a.next ? `Next: ${homeTime(a.next, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Paused')),
     h('div', { class: 'actions' },
       h('button', { 'data-key': 'run' + a.id, onclick: () => act('POST', `/automations/${a.id}/run`, {}, `${a.name} started.`) }, 'Run now'),
-      h('button', { 'data-key': 'edit' + a.id, onclick: () => editAutomation(a) }, 'Edit'),
+      h('button', { 'data-key': 'edit' + a.id, onclick: () => edit(a) }, 'Edit'),
       h('input', {
         type: 'checkbox', class: 'switch', role: 'switch', 'data-key': 'on' + a.id, checked: a.enabled, 'aria-label': `${a.name} enabled`,
         onchange: e => act('PUT', `/automations/${a.id}`, { ...a, enabled: e.target.checked }),
@@ -413,6 +421,70 @@ function openDialog(id, title, ...body) {
   return d;
 }
 const closeButton = id => h('button', { type: 'button', onclick: () => $(id).close() }, 'Cancel');
+
+const edit = a => a.action.sunrise ? editWake(a) : editAutomation(a);
+
+// What a look comes to, so two with the same name can be told apart.
+function lookText(l) {
+  const on = Object.values(l.lights).filter(s => s.power), white = on.filter(s => s.mode === 'white').map(s => s.kelvin);
+  const span = (v, unit) => `${[...new Set([Math.min(...v), Math.max(...v)])].join('–')}${unit}`;
+  return `${l.name} (${white.length === on.length ? span(white, ' K') : 'colors'}, ${span(on.map(s => s.brightness ?? 100), '%')})`;
+}
+
+// A wake-up: a time for each day, and the look it slowly rises to.
+function editWake(existing) {
+  const START = 'Getting ready', a = existing?.action, t = existing?.trigger ?? { time: '07:30', days: [0, 1, 2, 3, 4, 5, 6] };
+  let usual = t.time;
+  const looks = [...data.looks, ...(a?.look && !data.looks.some(l => l.id === a.lookId) ? [a.look] : [])].filter(l => Object.values(l.lights).some(s => s.power));
+  const error = h('p', { class: 'error', role: 'alert' }), save = h('button', { class: 'primary' }, 'Save');
+  const lasts = h('select', { onchange: () => tell() }, [...new Set([5, 10, 15, 20, 30, 45, 60, a?.fadeMinutes ?? 30])].sort((x, y) => x - y)
+    .map(m => h('option', { value: m, selected: m === (a?.fadeMinutes ?? 30) }, `${m} min`)));
+  const ends = h('select', {}, looks.map(l => h('option', { value: l.id }, lookText(l))), data.starters.includes(START) && h('option', { value: '' }, `${START} (2800 K, 60–100%)`));
+  ends.value = a?.lookId ?? looks.find(l => l.name === START)?.id ?? '';
+  const full = h('p', { class: 'hint' }), tell = () => { full.textContent = `Your lights are fully up ${lasts.value} minutes after each start.`; };
+  tell();
+  // Changed in place: redrawing would close the iPhone's time picker.
+  const rows = DAYS.map((name, d) => {
+    const on = h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: t.days.includes(d), 'aria-label': `Wake up on ${name}`, onchange: () => row.show() });
+    const at = h('input', { type: 'time', required: true, value: t.times?.[d] ?? t.time, 'aria-label': `${name} time` });
+    const row = { d, on, at, box: h('div', { class: 'wake-day' }, on, h('b', {}, name), at), show() { at.disabled = !on.checked; } };
+    row.show();
+    return row;
+  });
+  const form = h('form', { onsubmit: async e => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      latest++;
+      let lookId = ends.value;
+      if (!lookId) lookId = (await api('POST', '/looks/starters', { name: START })).looks.find(l => l.name === START).id;
+      show(await api(existing ? 'PUT' : 'POST', '/automations' + (existing ? `/${existing.id}` : ''), {
+        name: existing?.name ?? 'Wake up', enabled: existing?.enabled ?? true,
+        trigger: { type: 'time', time: usual, days: rows.filter(r => r.on.checked).map(r => r.d), times: Object.fromEntries(rows.map(r => [r.d, r.at.value || usual])) },
+        action: { kind: 'look', lookId, sunrise: true, fadeMinutes: +lasts.value },
+      }));
+      $('editor').close();
+      toast('Wake-up saved.');
+    } catch (err) { error.textContent = err.message; }
+    save.disabled = false;
+  } },
+  h('p', { class: 'hint' }, 'Starts as a faint ember glow, then slowly brightens and whitens to the look you choose.'),
+  h('fieldset', {}, h('legend', {}, 'Starts at'),
+    h('div', { class: 'row' }, h('label', {}, 'Usual time ', h('input', { type: 'time', required: true, value: usual, onchange: e => {
+      if (!e.target.value) return;
+      for (const r of rows) if (r.at.value === usual) r.at.value = e.target.value;
+      usual = e.target.value;
+    } }))),
+    h('div', { class: 'wake-days' }, rows.map(r => r.box)), full),
+  h('fieldset', {}, h('legend', {}, 'Sunrise'),
+    h('div', { class: 'row' }, h('label', {}, 'Lasts ', lasts)), h('div', { class: 'row' }, h('label', { class: 'ends' }, 'Ends on ', ends))), error,
+  h('div', { class: 'foot' },
+    existing && h('button', { type: 'button', class: 'danger', onclick: e => confirmClick(e.currentTarget, 'Confirm delete', async () => {
+      if (await act('DELETE', `/automations/${existing.id}`, {}, `${existing.name} deleted.`)) $('editor').close();
+    }) }, 'Delete'),
+    closeButton('editor'), save));
+  openDialog('editor', 'Wake up', form);
+}
 
 function editAutomation(existing) {
   const first = data.lights.filter(l => selected.has(l.id));
@@ -467,7 +539,7 @@ function editAutomation(existing) {
       select.value = a.lookId;
       return keepFocus(what, kind, h('div', { class: 'row' }, select));
     }
-    const s = a.setting, lights = data.lights.filter(l => a.deviceIds.includes(l.id)), modes = [...modesFor(lights), ...(lights.length && lights.every(l => l.supports.white && l.supports.brightness) ? [['sunrise', 'Sunrise']] : []), [undefined, 'Keep color']];
+    const s = a.setting, lights = data.lights.filter(l => a.deviceIds.includes(l.id)), modes = [...modesFor(lights), ...(s.mode === 'sunrise' ? [['sunrise', 'Sunrise']] : []), [undefined, 'Keep color']];
     if (s.power && !modes.some(([m]) => m === s.mode)) s.mode = modes[0][0];
     if (s.mode === 'white') s.kelvin ??= 2700;
     if (s.mode === 'sunrise') {

@@ -55,7 +55,7 @@ export function occurrence(automation, date, home) {
   const t = automation.trigger;
   if (!t.days.includes(weekday(date))) return null;
   if (t.type === 'time') {
-    const [hh, mm] = t.time.split(':').map(Number);
+    const [hh, mm] = (t.times?.[weekday(date)] ?? t.time).split(':').map(Number); // Some days may have their own time
     return zonedToUtc(date, hh, mm, home.tz);
   }
   const at = sunTimes(date, home)[t.type];

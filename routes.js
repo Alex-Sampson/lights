@@ -25,7 +25,7 @@ export const routes = (home, store) => ({
   'POST /refresh': async () => { home.devices = []; await home.refresh(true); },
   'POST /lights': body => home.applyMany(check.ids(body.deviceIds).map(id => [id, check.setting(body.setting)])),
   'POST /looks': body => { home.captureLook(check.name(body.name)); },
-  'POST /looks/starters': () => { home.addStarters(); },
+  'POST /looks/starters': body => { home.addStarters(body?.name); },
   'POST /looks/:id/apply': (_, id) => home.applyLook(id),
   'DELETE /looks/:id': (_, id) => {
     const user = store.automations.find(a => a.action.lookId === id);
