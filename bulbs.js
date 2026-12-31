@@ -77,16 +77,21 @@ export function glow(kelvin) {
 export const whiteFrom = d => pairs[d.sku] ? Math.max(2400, d.supports.white.bulb) : d.supports.white.bulb;
 
 // ---- Sunrise: part runs from 0 to 1, from a faint ember glow to the white it ends on ----
+// Color and brightness climb together, and both arrive at the very end.
 export function sunriseAt(d, part, { kelvin, brightness }) {
-  const { white, color } = d.supports, even = k => 1e6 / k; // Evenly spaced to the eye
-  const early = .8; // The color arrives before full brightness, so the end is gradual too
-  const at = k => early * Math.min(1, (even(EMBER) - even(k)) / (even(EMBER) - even(kelvin)));
-  const now = part >= early ? kelvin : Math.round(1e6 / (even(EMBER) + (even(kelvin) - even(EMBER)) * part / early) / 50) * 50;
-  // A bulb's own white is about three times as bright as its colors, so the level drops back where they meet.
-  const turn = white && color && kelvin > whiteFrom(d) ? at(whiteFrom(d)) : 1;
-  const level = turn === 1 ? 1 + 99 * part ** 1.7
-    : now < whiteFrom(d) ? 1 + 59 * Math.min(1, part / turn) ** 1.7 : 20 + 80 * Math.max(0, (part - turn) / (1 - turn)) ** 1.3;
-  return { level: Math.max(1, Math.round(level * brightness / 100)), kelvin: white ? Math.max(white.min, now) : null };
+  const { white, color } = d.supports;
+  const between = (a, b, t) => 1e6 / (1e6 / a + (1e6 / b - 1e6 / a) * t); // Evenly spaced to the eye
+  const start = Math.min(kelvin, Math.max(EMBER, white?.min ?? EMBER));
+  // Colors are about a third as bright as a bulb's own white, so it changes over by the time they run out.
+  const own = white && color && kelvin >= whiteFrom(d) && whiteFrom(d);
+  const via = own && (kelvin >= 2700 ? Math.max(own, 2700) : own); // The same for every kind of bulb, so a room stays one color
+  const turn = own ? Math.min(.7, (1 / start - 1 / via) / (1 / start - 1 / kelvin)) : 1;
+  const exact = !own ? between(start, kelvin, part)
+    : part < turn ? between(start, via, part / turn) : between(via, kelvin, (part - turn) / (1 - turn));
+  const now = part >= 1 ? kelvin : Math.min(kelvin, Math.round(exact / 50) * 50);
+  const light = 100 * part ** 3; // Looks like a steady climb
+  const level = own && now < own ? Math.min(100, 3 * light) : light;
+  return { level: Math.max(1, Math.round(level * brightness / 100)), kelvin: white ? now : null };
 }
 
 // Reads a bulb's color back as what was chosen: a glow, a named color, or the color it shows.
